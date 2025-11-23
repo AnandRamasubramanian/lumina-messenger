@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lumina Messenger (Supabase)</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Supabase JS SDK -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Tailwind Configuration -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        lumina: {
+                            50: '#f0f9ff', 100: '#e0f2fe', 500: '#10b981', // Emerald
+                            600: '#059669', 900: '#064e3b',
+                            dark: '#0f172a', darker: '#020617'
+                        }
+                    },
+                    animation: {
+                        'slide-down': 'slideDown 0.3s ease-out forwards',
+                        'fade-out': 'fadeOut 0.3s ease-in forwards',
+                    },
+                    keyframes: {
+                        slideDown: {
+                            '0%': { transform: 'translateY(-100%)', opacity: '0' },
+                            '100%': { transform: 'translateY(0)', opacity: '1' },
+                        },
+                        fadeOut: {
+                            '0%': { opacity: '1' },
+                            '100%': { opacity: '0' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        .dark ::-webkit-scrollbar-thumb { background: #334155; }
+        .message-own { border-bottom-right-radius: 0; }
+        .message-other { border-bottom-left-radius: 0; }
+        .loader {
+            border: 3px solid #f3f3f3; border-radius: 50%; border-top: 3px solid #10b981;
+            width: 24px; height: 24px; animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 dark:bg-lumina-darker dark:text-gray-100 transition-colors duration-200 h-screen overflow-hidden">
+
+    <!-- NOTIFICATION SOUND -->
+    <audio id="notification-sound" src="https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3" preload="auto"></audio>
+
+    <!-- NOTIFICATION TOAST -->
+    <div id="notification-toast" class="fixed top-4 left-1/2 transform -translate-x-1/2 z-[70] hidden flex-col gap-2 w-full max-w-sm px-4"></div>
+
+    <!-- AUTH SCREEN -->
+    <div id="auth-screen" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-white dark:bg-lumina-darker p-4">
+        <div class="w-full max-w-md bg-white dark:bg-lumina-dark border dark:border-gray-700 rounded-2xl shadow-xl p-8 text-center">
+            <div class="flex justify-center mb-6">
+                <div class="w-16 h-16 bg-lumina-500 rounded-2xl flex items-center justify-center shadow-lg transform rotate-3">
+                    <i class="fa-solid fa-bolt text-3xl text-white"></i>
+                </div>
+            </div>
+            <h1 class="text-3xl font-bold mb-2 text-lumina-900 dark:text-white">Lumina</h1>
+            <p class="text-gray-500 dark:text-gray-400 mb-8">Powered by Supabase</p>
+            
+            <div class="space-y-4">
+                <input type="email" id="auth-email" placeholder="Email" class="w-full px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-lumina-500 transition">
+                <input type="password" id="auth-password" placeholder="Password" class="w-full px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-lumina-500 transition">
+                
+                <div class="flex gap-2">
+                    <button onclick="handleLogin()" class="flex-1 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 text-gray-800 dark:text-white font-semibold py-3 rounded-xl transition">
+                        Login
+                    </button>
+                    <button onclick="handleSignUp()" class="flex-1 bg-lumina-500 hover:bg-lumina-600 text-white font-semibold py-3 rounded-xl shadow-md transition">
+                        Sign Up
+                    </button>
+                </div>
+                <div id="auth-msg" class="text-sm text-red-500 mt-2"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MAIN APP LAYOUT -->
+    <div id="app-screen" class="hidden h-full flex flex-col md:flex-row max-w-[1600px] mx-auto shadow-2xl bg-white dark:bg-lumina-dark overflow-hidden">
+        
+        <!-- SIDEBAR -->
+        <div id="sidebar" class="w-full md:w-1/3 lg:w-1/4 h-full flex flex-col border-r border-gray-200 dark:border-gray-700 bg-white dark:bg-lumina-dark z-10 transition-transform duration-300">
+            <!-- Header -->
+            <div class="p-4 flex justify-between items-center bg-gray-50 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+                <div class="flex items-center gap-3 cursor-pointer hover:opacity-80 transition" onclick="openSettingsModal()">
+                    <img id="my-avatar" src="" class="w-10 h-10 rounded-full border border-gray-300 dark:border-gray-600 bg-gray-200 object-cover">
+                    <div class="hidden md:block">
+                        <h3 id="my-name" class="font-semibold text-sm truncate w-32">Me</h3>
+                    </div>
+                </div>
+                <div class="flex gap-3 text-gray-500 dark:text-gray-400">
+                    <button onclick="toggleTheme()" class="hover:text-lumina-500 transition"><i class="fa-solid fa-moon"></i></button>
+                    <button onclick="openAddContactModal()" class="hover:text-lumina-500 transition"><i class="fa-solid fa-user-plus"></i></button>
+                    <button onclick="logout()" class="hover:text-red-500 transition"><i class="fa-solid fa-right-from-bracket"></i></button>
+                </div>
+            </div>
+
+            <!-- Search -->
+            <div class="p-3">
+                <div class="relative">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-3 text-gray-400"></i>
+                    <input type="text" placeholder="Search chats..." class="w-full pl-10 pr-4 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 border-none focus:ring-2 focus:ring-lumina-500 text-sm">
+                </div>
+            </div>
+
+            <!-- Chat List -->
+            <div id="chat-list" class="flex-1 overflow-y-auto">
+                <div class="p-8 text-center text-gray-400 text-sm">Loading chats...</div>
+            </div>
+        </div>
+
+        <!-- CHAT AREA -->
+        <div id="chat-area" class="w-full md:w-2/3 lg:w-3/4 h-full flex flex-col bg-[#e5ddd5] dark:bg-[#0b141a] relative hidden md:flex">
+            
+            <!-- No Chat Placeholder -->
+            <div id="no-chat-selected" class="absolute inset-0 flex flex-col items-center justify-center bg-white dark:bg-lumina-dark z-0">
+                <div class="w-24 h-24 bg-lumina-100 dark:bg-gray-800 rounded-full flex items-center justify-center mb-4">
+                    <i class="fa-solid fa-comments text-4xl text-lumina-500"></i>
+                </div>
+                <h2 class="text-2xl font-bold text-gray-700 dark:text-gray-200">Lumina + Supabase</h2>
+                <p class="text-gray-500 mt-2">Select a contact to start messaging.</p>
+            </div>
+
+            <!-- Active Chat -->
+            <div id="active-chat-container" class="hidden flex flex-col h-full z-10 w-full relative">
+                <!-- Header -->
+                <div class="h-16 bg-white dark:bg-gray-800 px-4 flex justify-between items-center shadow-sm border-b border-gray-200 dark:border-gray-700">
+                    <div class="flex items-center gap-3">
+                        <button onclick="backToChatList()" class="md:hidden text-gray-600 dark:text-gray-300 mr-1"><i class="fa-solid fa-arrow-left"></i></button>
+                        <img id="current-chat-avatar" src="" class="w-10 h-10 rounded-full bg-gray-300 object-cover">
+                        <div>
+                            <h3 id="current-chat-name" class="font-semibold text-gray-800 dark:text-white">User</h3>
+                            <p class="text-xs text-green-500 font-medium">Online</p>
+                        </div>
+                    </div>
+                    <div class="flex gap-4 text-gray-500 dark:text-gray-400">
+                        <button class="hover:text-lumina-500"><i class="fa-solid fa-phone"></i></button>
+                    </div>
+                </div>
+
+                <!-- Messages -->
+                <div id="messages-container" class="flex-1 overflow-y-auto p-4 space-y-2 bg-repeat" style="background-image: url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png'); background-blend-mode: overlay;"></div>
+
+                <!-- File Preview -->
+                <div id="file-preview-area" class="hidden absolute bottom-16 left-4 right-4 bg-white dark:bg-gray-800 p-3 rounded-lg shadow-xl border border-gray-200 dark:border-gray-600 flex justify-between items-center">
+                    <div class="flex items-center gap-3">
+                        <div id="preview-icon" class="w-10 h-10 bg-gray-100 rounded flex items-center justify-center text-gray-500"><i class="fa-solid fa-file"></i></div>
+                        <div class="text-sm">
+                            <p id="preview-filename" class="font-semibold truncate w-48 text-gray-800 dark:text-white">file.txt</p>
+                            <p id="preview-size" class="text-xs text-gray-500">0 KB</p>
+                        </div>
+                    </div>
+                    <button onclick="cancelAttachment()" class="text-red-500 hover:bg-red-50 p-2 rounded-full"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+
+                <!-- Input -->
+                <div class="min-h-[64px] bg-white dark:bg-gray-800 px-4 py-2 flex items-center gap-2 border-t border-gray-200 dark:border-gray-700">
+                    <button onclick="triggerFileSelect()" class="text-gray-500 hover:text-lumina-500 p-2 rounded-full transition"><i class="fa-solid fa-paperclip text-xl"></i></button>
+                    <input type="file" id="file-input" class="hidden" onchange="handleFileSelect(this)">
+                    <div class="flex-1 relative">
+                        <input type="text" id="message-input" placeholder="Type a message..." class="w-full py-2 px-4 rounded-full bg-gray-100 dark:bg-gray-700 border-none focus:ring-1 focus:ring-lumina-500 dark:text-white" onkeypress="handleEnter(event)">
+                    </div>
+                    <button onclick="sendMessage()" class="w-10 h-10 bg-lumina-500 hover:bg-lumina-600 text-white rounded-full flex items-center justify-center shadow-md transition active:scale-95"><i class="fa-solid fa-paper-plane"></i></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ADD CONTACT MODAL -->
+    <div id="add-contact-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 backdrop-blur-sm">
+        <div class="bg-white dark:bg-gray-800 rounded-xl w-full max-w-sm p-6 shadow-2xl">
+            <h3 class="text-xl font-bold mb-4 dark:text-white">Add Contact</h3>
+            <p class="text-sm text-gray-500 mb-4">Enter exact email registered in this project.</p>
+            <input type="email" id="contact-email-input" placeholder="user@example.com" class="w-full p-3 rounded-lg border dark:border-gray-600 dark:bg-gray-700 dark:text-white mb-4 focus:ring-2 focus:ring-lumina-500 outline-none">
+            <div id="contact-search-msg" class="text-sm mb-4 hidden"></div>
+            <div class="flex justify-end gap-2">
+                <button onclick="closeAddContactModal()" class="px-4 py-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg">Cancel</button>
+                <button onclick="searchContact()" class="px-4 py-2 bg-lumina-500 text-white rounded-lg hover:bg-lumina-600">Chat</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PROFILE SETTINGS MODAL -->
+    <div id="settings-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 backdrop-blur-sm">
+        <div class="bg-white dark:bg-gray-800 rounded-xl w-full max-w-sm p-6 shadow-2xl">
+            <h3 class="text-xl font-bold mb-6 dark:text-white border-b dark:border-gray-700 pb-2">Edit Profile</h3>
+            
+            <div class="space-y-4">
+                <!-- Avatar Preview -->
+                <div class="flex flex-col items-center">
+                    <div class="relative group cursor-pointer" onclick="document.getElementById('profile-file-input').click()">
+                        <img id="settings-avatar-preview" src="" class="w-24 h-24 rounded-full object-cover border-4 border-white dark:border-gray-700 shadow-lg">
+                        <div class="absolute inset-0 bg-black bg-opacity-40 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
+                            <i class="fa-solid fa-camera text-white text-2xl"></i>
+                        </div>
+                    </div>
+                    <p class="text-xs text-gray-400 mt-2">Tap to upload (Max 2MB)</p>
+                    <input type="file" id="profile-file-input" accept="image/*" class="hidden" onchange="handleProfilePhotoSelect(this)">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold uppercase text-gray-500 mb-1">Display Name</label>
+                    <input type="text" id="settings-name" class="w-full p-2.5 rounded-lg border dark:border-gray-600 dark:bg-gray-700 dark:text-white focus:ring-2 focus:ring-lumina-500 outline-none">
+                </div>
+                
+                <div>
+                    <label class="block text-xs font-semibold uppercase text-gray-500 mb-1">Bio / Status</label>
+                    <input type="text" id="settings-bio" class="w-full p-2.5 rounded-lg border dark:border-gray-600 dark:bg-gray-700 dark:text-white focus:ring-2 focus:ring-lumina-500 outline-none">
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2 mt-6">
+                <button onclick="closeSettingsModal()" class="px-4 py-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg">Cancel</button>
+                <button onclick="saveSettings()" class="px-4 py-2 bg-lumina-500 text-white rounded-lg hover:bg-lumina-600">Save Changes</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- UTILITY CANVAS FOR IMAGE COMPRESSION -->
+    <canvas id="compression-canvas" class="hidden"></canvas>
+
+    <script>
+        // --- SUPABASE SETUP ---
+        const SUPABASE_URL = "https://qawbgstgpchtpzuxvrbm.supabase.co";
+        const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFhd2Jnc3RncGNodHB6dXh2cmJtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjM4ODYwMTEsImV4cCI6MjA3OTQ2MjAxMX0.0V_TYd5NVSLZVXuc7sBsjN5hfLYijpYfh7QRjCNmvwI";
+
+        let supabase = null;
+        let currentUser = null;
+        let currentChatId = null;
+        let currentRecipient = null;
+        let chatSubscription = null;
+        let messageSubscription = null;
+        let currentAttachment = null;
+        let newProfilePhotoBase64 = null; // Temp storage for new avatar
+
+        // --- INIT ---
+        window.addEventListener('DOMContentLoaded', () => {
+            initSupabase(SUPABASE_URL, SUPABASE_KEY);
+        });
+
+        function initSupabase(url, key) {
+            try {
+                supabase = window.supabase.createClient(url, key);
+                
+                supabase.auth.getSession().then(({ data: { session } }) => {
+                    if (session) onAuthSuccess(session.user);
+                    else document.getElementById('auth-screen').classList.remove('hidden');
+                });
+
+                supabase.auth.onAuthStateChange((_event, session) => {
+                    if (session) onAuthSuccess(session.user);
+                    else {
+                        document.getElementById('auth-screen').classList.remove('hidden');
+                        document.getElementById('app-screen').classList.add('hidden');
+                    }
+                });
+
+            } catch (error) {
+                console.error(error);
+                alert("Error initializing app.");
+            }
+        }
+
+        // --- AUTH ---
+        window.handleLogin = async () => {
+            const email = document.getElementById('auth-email').value;
+            const password = document.getElementById('auth-password').value;
+            document.getElementById('auth-msg').innerText = "Logging in...";
+            const { error } = await supabase.auth.signInWithPassword({ email, password });
+            if (error) document.getElementById('auth-msg').innerText = error.message;
+        };
+
+        window.handleSignUp = async () => {
+            const email = document.getElementById('auth-email').value;
+            const password = document.getElementById('auth-password').value;
+            document.getElementById('auth-msg').innerText = "Signing up...";
+            const { data, error } = await supabase.auth.signUp({ 
+                email, password, options: { data: { display_name: email.split('@')[0] } }
+            });
+
+            if (error) {
+                document.getElementById('auth-msg').innerText = error.message;
+            } else if (data.user) {
+                await supabase.from('profiles').upsert({
+                    id: data.user.id,
+                    email: data.user.email,
+                    display_name: data.user.user_metadata.display_name,
+                    photo_url: `https://api.dicebear.com/7.x/avataaars/svg?seed=${data.user.email}`,
+                    status: 'online'
+                });
+                document.getElementById('auth-msg').innerText = "Sign up successful! Please log in.";
+                if(!data.session) alert("Please verify your email if required by Supabase settings.");
+            }
+        };
+
+        window.logout = async () => {
+            await supabase.auth.signOut();
+            location.reload();
+        };
+
+        async function onAuthSuccess(user) {
+            currentUser = user;
+            document.getElementById('auth-screen').classList.add('hidden');
+            document.getElementById('app-screen').classList.remove('hidden');
+            document.getElementById('app-screen').classList.add('flex');
+
+            const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+            if (profile) updateProfileUI(profile);
+            else updateProfileUI({
+                display_name: user.user_metadata.display_name || 'Me',
+                photo_url: `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`
+             });
+
+            loadChats();
+        }
+
+        function updateProfileUI(profile) {
+            document.getElementById('my-name').textContent = profile.display_name || 'Me';
+            document.getElementById('my-avatar').src = profile.photo_url || 'https://via.placeholder.com/40';
+        }
+
+        // --- SETTINGS & IMAGE UPLOAD ---
+        window.openSettingsModal = async () => {
+            const { data: profile } = await supabase.from('profiles').select('*').eq('id', currentUser.id).single();
+            if(!profile) return;
+
+            document.getElementById('settings-name').value = profile.display_name || '';
+            document.getElementById('settings-bio').value = profile.status || '';
+            document.getElementById('settings-avatar-preview').src = profile.photo_url || 'https://via.placeholder.com/80';
+            
+            newProfilePhotoBase64 = null; // Reset temp
+            document.getElementById('settings-modal').classList.remove('hidden');
+        };
+
+        window.closeSettingsModal = () => {
+            document.getElementById('settings-modal').classList.add('hidden');
+        };
+
+        // IMAGE COMPRESSION & PREVIEW
+        window.handleProfilePhotoSelect = (input) => {
+            if (input.files && input.files[0]) {
+                const file = input.files[0];
+                const reader = new FileReader();
+                
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.src = e.target.result;
+                    img.onload = () => {
+                        // Create Canvas for Resizing
+                        const canvas = document.getElementById('compression-canvas');
+                        const ctx = canvas.getContext('2d');
+                        
+                        // Resize logic (Max 200px width/height for avatar)
+                        const MAX_SIZE = 200;
+                        let width = img.width;
+                        let height = img.height;
+                        
+                        if (width > height) {
+                            if (width > MAX_SIZE) {
+                                height *= MAX_SIZE / width;
+                                width = MAX_SIZE;
+                            }
+                        } else {
+                            if (height > MAX_SIZE) {
+                                width *= MAX_SIZE / height;
+                                height = MAX_SIZE;
+                            }
+                        }
+                        
+                        canvas.width = width;
+                        canvas.height = height;
+                        ctx.drawImage(img, 0, 0, width, height);
+                        
+                        // Compress to JPEG with 0.8 quality
+                        const compressedBase64 = canvas.toDataURL('image/jpeg', 0.8);
+                        
+                        // Update State & Preview
+                        newProfilePhotoBase64 = compressedBase64;
+                        document.getElementById('settings-avatar-preview').src = compressedBase64;
+                    };
+                };
+                reader.readAsDataURL(file);
+            }
+        };
+
+        window.saveSettings = async () => {
+            const name = document.getElementById('settings-name').value.trim();
+            const bio = document.getElementById('settings-bio').value.trim();
+            
+            if (!name) return alert("Name cannot be empty");
+
+            const updates = {
+                display_name: name,
+                status: bio
+            };
+
+            // Only update photo if a new one was selected
+            if (newProfilePhotoBase64) {
+                updates.photo_url = newProfilePhotoBase64;
+            }
+
+            const { error } = await supabase.from('profiles').update(updates).eq('id', currentUser.id);
+
+            if (error) {
+                alert("Failed to update profile. " + error.message);
+            } else {
+                updateProfileUI({ ...updates, photo_url: updates.photo_url || document.getElementById('settings-avatar-preview').src });
+                closeSettingsModal();
+            }
+        };
+
+        // --- NOTIFICATIONS ---
+        function playNotification(senderName, messageText) {
+            const audio = document.getElementById('notification-sound');
+            audio.currentTime = 0;
+            audio.play().catch(e => console.log("Audio needs interaction first"));
+
+            const container = document.getElementById('notification-toast');
+            container.classList.remove('hidden'); container.classList.add('flex');
+
+            const toast = document.createElement('div');
+            toast.className = "bg-white dark:bg-gray-800 border-l-4 border-lumina-500 shadow-lg rounded-r-lg p-4 animate-slide-down flex items-start gap-3 pointer-events-auto cursor-pointer";
+            toast.onclick = () => { toast.remove(); };
+            
+            toast.innerHTML = `
+                <div class="flex-shrink-0 pt-0.5 text-lumina-500"><i class="fa-solid fa-comment-dots"></i></div>
+                <div class="flex-1 min-w-0">
+                    <p class="text-sm font-medium text-gray-900 dark:text-gray-100">${escapeHtml(senderName)}</p>
+                    <p class="text-sm text-gray-500 dark:text-gray-400 truncate">${escapeHtml(messageText)}</p>
+                </div>
+                <button class="ml-4 flex-shrink-0 text-gray-400 hover:text-gray-500"><i class="fa-solid fa-xmark"></i></button>
+            `;
+
+            container.appendChild(toast);
+            setTimeout(() => { toast.classList.add('animate-fade-out'); setTimeout(() => toast.remove(), 300); }, 4000);
+        }
+
+        // --- CHAT LOGIC ---
+        async function loadChats() {
+            fetchChats();
+            if(chatSubscription) chatSubscription.unsubscribe();
+            chatSubscription = supabase.channel('public:chats').on('postgres_changes', { event: '*', schema: 'public', table: 'chats' }, () => fetchChats()).subscribe();
+        }
+
+        async function fetchChats() {
+            const listContainer = document.getElementById('chat-list');
+            const { data: chats } = await supabase.from('chats').select('*').contains('participants', [currentUser.id]).order('last_message_time', { ascending: false });
+
+            listContainer.innerHTML = '';
+            if (!chats || chats.length === 0) { listContainer.innerHTML = `<div class="p-8 text-center text-gray-400 text-sm">No chats yet.<br>Add a contact!</div>`; return; }
+
+            for (const chat of chats) {
+                const otherId = chat.participants.find(id => id !== currentUser.id);
+                const { data: profile } = await supabase.from('profiles').select('*').eq('id', otherId).single();
+                const otherName = profile ? profile.display_name : 'Unknown';
+                const otherPic = profile ? profile.photo_url : 'https://via.placeholder.com/40';
+                const timeStr = new Date(chat.last_message_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+                const div = document.createElement('div');
+                div.className = `flex items-center gap-3 p-4 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer border-b border-gray-100 dark:border-gray-800 transition ${currentChatId === chat.id ? 'bg-emerald-50 dark:bg-gray-800' : ''}`;
+                div.onclick = () => selectChat(chat.id, { id: otherId, display_name: otherName, photo_url: otherPic });
+
+                div.innerHTML = `
+                    <img src="${otherPic}" class="w-12 h-12 rounded-full object-cover bg-gray-200">
+                    <div class="flex-1 min-w-0">
+                        <div class="flex justify-between items-baseline mb-1">
+                            <h4 class="font-semibold text-gray-800 dark:text-gray-200 truncate">${otherName}</h4>
+                            <span class="text-xs text-gray-400">${timeStr}</span>
+                        </div>
+                        <p class="text-sm text-gray-500 dark:text-gray-400 truncate">${chat.last_message || 'New Chat'}</p>
+                    </div>
+                `;
+                listContainer.appendChild(div);
+            }
+        }
+
+        window.selectChat = async (chatId, recipient) => {
+            currentChatId = chatId;
+            currentRecipient = recipient;
+            document.getElementById('no-chat-selected').classList.add('hidden');
+            document.getElementById('active-chat-container').classList.remove('hidden');
+            document.getElementById('current-chat-name').textContent = recipient.display_name;
+            document.getElementById('current-chat-avatar').src = recipient.photo_url;
+            if (window.innerWidth < 768) { document.getElementById('sidebar').classList.add('hidden'); document.getElementById('chat-area').classList.remove('hidden'); document.getElementById('chat-area').classList.add('flex'); }
+
+            fetchMessages();
+
+            if (messageSubscription) messageSubscription.unsubscribe();
+            messageSubscription = supabase.channel(`chat:${chatId}`).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `chat_id=eq.${chatId}` }, async payload => {
+                     const msg = payload.new;
+                     renderMessage(msg);
+                     scrollToBottom();
+                     if (msg.sender_id !== currentUser.id) playNotification(currentRecipient.display_name, msg.type === 'image' ? 'Sent an image' : (msg.type === 'file' ? 'Sent a file' : msg.text));
+                }).subscribe();
+        };
+
+        async function fetchMessages() {
+            const container = document.getElementById('messages-container');
+            container.innerHTML = '<div class="flex justify-center mt-4"><div class="loader"></div></div>';
+            const { data: messages } = await supabase.from('messages').select('*').eq('chat_id', currentChatId).order('created_at', { ascending: true });
+            container.innerHTML = '';
+            if (messages) { messages.forEach(renderMessage); scrollToBottom(); }
+        }
+
+        function renderMessage(msg) {
+            const container = document.getElementById('messages-container');
+            const isOwn = msg.sender_id === currentUser.id;
+            const timeStr = new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+            let contentHtml = '';
+            if (msg.type === 'image') contentHtml = `<img src="${msg.file_url}" class="rounded-lg max-w-[200px] max-h-[200px] object-cover border border-black/10 cursor-pointer" onclick="window.open('${msg.file_url}')">`;
+            else if (msg.type === 'file') contentHtml = `<div class="flex items-center gap-3 bg-black/5 dark:bg-white/10 p-2 rounded-lg min-w-[200px]"><div class="w-8 h-8 bg-lumina-500 rounded flex items-center justify-center text-white"><i class="fa-solid fa-file-arrow-down"></i></div><div class="flex-1 min-w-0"><p class="text-sm font-medium truncate">${msg.file_name || 'File'}</p><a href="${msg.file_url}" download="${msg.file_name}" class="text-xs hover:underline">Download</a></div></div>`;
+            if (msg.text) contentHtml += `<p class="text-sm ${msg.type !== 'text' ? 'mt-1' : ''}">${escapeHtml(msg.text)}</p>`;
+
+            const div = document.createElement('div');
+            div.className = `flex mb-2 fade-in ${isOwn ? 'justify-end' : 'justify-start'}`;
+            div.innerHTML = `<div class="max-w-[80%] md:max-w-[60%] relative group"><div class="px-3 py-2 rounded-2xl shadow-sm text-left relative ${isOwn ? 'bg-lumina-500 text-white message-own' : 'bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 message-other'}">${contentHtml}<div class="flex justify-end items-center gap-1 mt-1"><span class="text-[10px] opacity-70 leading-none">${timeStr}</span>${isOwn ? '<i class="fa-solid fa-check text-[10px] opacity-70"></i>' : ''}</div></div></div>`;
+            container.appendChild(div);
+        }
+
+        window.sendMessage = async () => {
+            const input = document.getElementById('message-input');
+            const text = input.value.trim();
+            if ((!text && !currentAttachment) || !currentChatId) return;
+
+            const payload = { chat_id: currentChatId, sender_id: currentUser.id, text: text, type: 'text' };
+            if (currentAttachment) {
+                payload.type = currentAttachment.type.startsWith('image/') ? 'image' : 'file';
+                payload.file_url = currentAttachment.dataBase64;
+                payload.file_name = currentAttachment.name;
+            }
+
+            input.value = '';
+            cancelAttachment();
+            await supabase.from('messages').insert(payload);
+            let summary = payload.type === 'text' ? text : (payload.type === 'image' ? '📷 Image' : '📁 File');
+            await supabase.from('chats').update({ last_message: summary, last_message_time: new Date() }).eq('id', currentChatId);
+        };
+
+        // --- UTILS ---
+        window.scrollToBottom = () => { const c = document.getElementById('messages-container'); c.scrollTop = c.scrollHeight; };
+        window.backToChatList = () => { document.getElementById('sidebar').classList.remove('hidden'); document.getElementById('chat-area').classList.add('hidden'); document.getElementById('chat-area').classList.remove('flex'); currentChatId = null; };
+        window.toggleTheme = () => document.documentElement.classList.toggle('dark');
+        window.handleEnter = (e) => { if (e.key === 'Enter') sendMessage(); };
+        function escapeHtml(text) { if (!text) return ''; return text.replace(/[&<>"']/g, function(m) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]; }); }
+        
+        window.openAddContactModal = () => { document.getElementById('add-contact-modal').classList.remove('hidden'); document.getElementById('contact-email-input').value = ''; document.getElementById('contact-search-msg').classList.add('hidden'); };
+        window.closeAddContactModal = () => document.getElementById('add-contact-modal').classList.add('hidden');
+        window.triggerFileSelect = () => document.getElementById('file-input').click();
+        window.handleFileSelect = (input) => { if (input.files[0]) { const file = input.files[0]; if (file.size > 500*1024) return alert("Max 500KB"); const reader = new FileReader(); reader.onload = (e) => { currentAttachment = { name: file.name, type: file.type, dataBase64: e.target.result }; document.getElementById('file-preview-area').classList.remove('hidden'); document.getElementById('file-preview-area').classList.add('flex'); document.getElementById('preview-filename').textContent = file.name; }; reader.readAsDataURL(file); }};
+        window.cancelAttachment = () => { currentAttachment = null; document.getElementById('file-input').value = ''; document.getElementById('file-preview-area').classList.add('hidden'); document.getElementById('file-preview-area').classList.remove('flex'); };
+        
+        window.searchContact = async () => {
+            const email = document.getElementById('contact-email-input').value.trim();
+            const msgDiv = document.getElementById('contact-search-msg');
+            msgDiv.textContent = "Searching..."; msgDiv.classList.remove('hidden', 'text-red-500'); msgDiv.classList.add('text-gray-500');
+            const { data, error } = await supabase.from('profiles').select('*').eq('email', email).single();
+            if (error || !data || data.id === currentUser.id) { msgDiv.textContent = "User not found or invalid."; msgDiv.classList.add('text-red-500'); return; }
+            const { data: existing } = await supabase.from('chats').select('*').contains('participants', [currentUser.id, data.id]);
+            let chatId = existing.length > 0 ? existing[0].id : (await supabase.from('chats').insert({ participants: [currentUser.id, data.id], last_message: 'Chat started' }).select().single()).data.id;
+            closeAddContactModal(); loadChats(); selectChat(chatId, data);
+        };
+    </script>
+</body>
+</html>
